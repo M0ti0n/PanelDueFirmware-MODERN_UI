@@ -216,6 +216,16 @@ enum Event : uint8_t
 	// PRINTING page
 	evJobStatusFanDisplayToggle,	// tap on the fan tiles: show fan speed in % or RPM
 
+	// FIL. STORAGE (spool storage, second top tab of the filament page)
+	evFilamentStorageTab,		// the FIL. STORAGE top tab
+	evSpoolNumber,				// SPOOL No. box: number pad to look a spool up
+	evSpoolAddNew,				// ADD NEW
+	evSpoolDelete,				// trash in the spool tile
+	evSpoolEdit,				// EDIT: material, colour, weight
+	evSpoolAssign,				// T #: which tool the spool is on (a label only)
+	evSpoolCancel,				// X beside the tile: discard changes / close the spool
+	evSpoolConfirm,				// tick beside the tile: save changes to the Duet
+
 };
 
 #endif /* SRC_UI_EVENTS_HPP_ */

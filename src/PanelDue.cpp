@@ -2410,7 +2410,10 @@ static void ProcessReceivedValue(StringRef id, const char data[], const size_t i
 
 	// Push messages
 	case rcvPushResponse:
-		MessageLog::SaveMessage(data);
+		if (!UI::ProcessSpoolResponse(data))			// answers of the spool storage macros are data, not console messages
+		{
+			MessageLog::SaveMessage(data);
+		}
 		break;
 
 	case rcvPushMessage:
