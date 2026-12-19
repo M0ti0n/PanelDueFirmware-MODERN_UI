@@ -3907,8 +3907,8 @@ static void OpenM291IntegerNumpad()
 	const Colour text = UTFT::fromRGB(229, 232, 236);
 	const Colour dimText = UTFT::fromRGB(154, 164, 178);
 	controlTempNumpadUnitField->Show(false);
-	controlTempNumpadResourceField->SetPosition(395, 29);
-	controlTempNumpadResourceField->SetPositionAndWidth(395, 160);
+	controlTempNumpadResourceField->SetPosition(415, 29);	// right of the value box (it ends at x=404), not over its outline
+	controlTempNumpadResourceField->SetPositionAndWidth(415, 150);
 	controlTempNumpadResourceField->SetColours(text, tile);
 	controlTempNumpadResourceField->SetText("INTEGER");
 	controlTempNumpadDecimalButton->SetColours(dimText, tile);
@@ -3960,8 +3960,8 @@ static void OpenM291FloatNumpad()
 	const Colour text = UTFT::fromRGB(229, 232, 236);
 	const Colour dimText = UTFT::fromRGB(154, 164, 178);
 	controlTempNumpadUnitField->Show(false);
-	controlTempNumpadResourceField->SetPosition(395, 29);
-	controlTempNumpadResourceField->SetPositionAndWidth(395, 160);
+	controlTempNumpadResourceField->SetPosition(415, 29);	// right of the value box (it ends at x=404), not over its outline
+	controlTempNumpadResourceField->SetPositionAndWidth(415, 150);
 	controlTempNumpadResourceField->SetColours(text, tile);
 	controlTempNumpadResourceField->SetText("FLOAT");
 	controlTempNumpadDecimalButton->SetColours(text, tile);
@@ -7079,8 +7079,8 @@ static void SpOpenNumpad(NumericPopupContext context, int32_t value)
 	const bool weight = (context == NumericPopupContext::SpoolWeight);
 	controlTempNumpadUnitField->SetValue("g");
 	controlTempNumpadUnitField->Show(weight);
-	controlTempNumpadResourceField->SetPosition(395, 29);
-	controlTempNumpadResourceField->SetPositionAndWidth(395, 160);
+	controlTempNumpadResourceField->SetPosition(415, 29);	// right of the value box (it ends at x=404), not over its outline
+	controlTempNumpadResourceField->SetPositionAndWidth(415, 150);
 	controlTempNumpadDecimalButton->SetColours(FmMuted, FmTile);
 	controlTempNumpadDecimalButton->SetEvent(evNull, 0);
 	controlTempNumpadMinusButton->SetColours(FmMuted, FmTile);
