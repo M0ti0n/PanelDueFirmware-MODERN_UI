@@ -28,6 +28,7 @@ Notice: This interface has been coded by Claude and ChatGPT. I design the interf
     - [MMU printers](#mmu-printers)
     - [Printer configuration](#printer-configuration)
     - [During a print](#during-a-print)
+    - [Filament storage](#filament-storage)
     - [Endless spool](#endless-spool)
   - [SYSTEM](#system)
     - [CONSOLE](#console)
@@ -207,6 +208,13 @@ The page can always be viewed and keeps updating (temperatures every second, run
 
 - **Printing:** CHANGE / LOAD / UNLOAD are blocked; colour (and PANEL-mode material) can be changed.
 - **Paused:** CHANGE / LOAD / UNLOAD work for the **active tool only** – changing another tool would send a tool change in the middle of the paused job.
+
+  ### Filament storage
+![FIL. STORAGE](docs/screenshots/filament-storage.png)
+
+FIL. STORAGE keeps your spools on the Duet: type a spool's number to see its material, colour and grams left, then edit it, delete it or put it on a tool (only a label, nothing is loaded). The grams are counted from what actually goes through each extruder during a print, and FIL. MANAGEMENT shows each tool's spool and turns the JOB numbers red when the spool has less left than the job needs.
+
+Setup: copy the macros from [`macros/spools`](macros/spools) to `0:/sys/spools/` and add `M98 P"0:/sys/spools/spool-used.g"` at the end of `stop.g` (and `cancel.g`) – see [macros/spools/README.md](macros/spools/README.md).
 
   ### Endless spool
 RRF has no built-in endless spool, but it works with this panel if you implement it in your macros. On RRF 3.4+, `filament-error.g` runs when a filament monitor detects a runout (RRF passes the extruder number as `D`). For an MMU or Y-splitter the macro can pause, unload the empty lane, point the tool at the backup lane with `M563 P0 D<backup lane>`, load it and resume.
