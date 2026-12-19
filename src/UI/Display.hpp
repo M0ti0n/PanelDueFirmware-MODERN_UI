@@ -252,6 +252,7 @@ protected:
 
 public:
 	void Refresh(bool full, PixelNumber xOffset, PixelNumber yOffset) override final;
+	void SetFont(LcdFont f) { if (font != f) { font = f; changed = true; } }
 };
 
 // Class to display a fixed label and some variable text

@@ -6116,6 +6116,7 @@ static unsigned int fmPage = 0;
 static int fmColumnTool[FmColumns] = { -1, -1, -1, -1, -1 };
 static bool fmColumnRunout[FmColumns] = { false };
 static bool fmColumnSpool[FmColumns] = { false };
+static bool fmColumnSmallName[FmColumns] = { false };	// material name too wide for the large font
 static bool fmMmuLayout = false;
 static uint32_t fmLastRefresh = 0;
 
@@ -6231,6 +6232,15 @@ static __attribute__((noinline)) unsigned int FmCollectTools(int tools[FmMaxSlot
 		return count < FmMaxSlots;
 	});
 	return count;
+}
+
+// Width of a text in a font, in pixels
+static __attribute__((noinline)) PixelNumber FmTextWidth(const char *text, LcdFont font)
+{
+	DisplayField::SetDefaultFont(font);
+	const PixelNumber width = DisplayField::GetTextWidth(text, DisplayX);
+	DisplayField::SetDefaultFont(DEFAULT_FONT);
+	return width;
 }
 
 // Hide a page field. Only a visible field is erased: Window::Show() also erases a hidden field again whenever it has a
@@ -6390,12 +6400,28 @@ static bool FilamentRefreshPage()
 		FmCard(column, FmMatDot)->SetFillColour(monitor == 1 ? FmGreen : monitor == 2 ? FmRed : monitor == 3 ? FmMuted : FmBorder);
 		const char * const material = FmSlotMaterialName(toolIndex);
 		FmText_(column, FmMatName)->SetColours((material != nullptr) ? FmText : FmMuted, FmTile);
-		FmText_(column, FmMatName)->SetPosition(x, (runout || spoolLine) ? 222 : 234);
-		FmSetText(FmText_(column, FmMatName), fmMatNameText[column], (material != nullptr) ? material : "---");
+		// Name below the colour chip and the runout dot. Too wide for the large font (e.g. PETG-GF): medium font.
+		// With a second line (RUNOUT or the spool) the name sits a little higher.
+		const char * const nameText = (material != nullptr) ? material : "---";
+		const PixelNumber w = FmCard(column, FmMatCard)->GetMaxX() - x + 1;
+		const bool smallName = FmTextWidth(nameText, glcd28x32) > w - 8;
+		if (smallName != fmColumnSmallName[column])
+		{
+			fmColumnSmallName[column] = smallName;
+			structural = true;							// the larger old text must be wiped
+		}
+		FmText_(column, FmMatName)->SetFont(smallName ? glcd19x21 : glcd28x32);
+		const bool secondLine = runout || spoolLine;
+		FmText_(column, FmMatName)->SetPosition(x, secondLine ? (smallName ? 236 : 230) : (smallName ? 240 : 234));
+		FmSetText(FmText_(column, FmMatName), fmMatNameText[column], nameText);
 		const int spoolLeft = (spool != 0) ? fmSpoolLeft[toolIndex] : 0;
 		if (spoolLine)
 		{
 			t.printf("#%u %dg", spool, spoolLeft);
+			if (FmTextWidth(t.c_str(), glcd19x21) > w - 8)
+			{
+				t.printf("%u %dg", spool, spoolLeft);	// 4-digit number and grams: without the '#' so it fits
+			}
 			FmSetText(FmText_(column, FmMatSpool), fmMatSpoolText[column], t.c_str());
 		}
 
@@ -6496,7 +6522,7 @@ static void CreateFilamentPageFields()
 		FmAddText(c, FmMatName, 234, x, w, TextAlignment::Centre, "");
 		DisplayField::SetDefaultFont(glcd19x21);
 		DisplayField::SetDefaultColours(FmRed, FmTile);
-		FmAddText(c, FmMatRunout, 262, x, w, TextAlignment::Centre, "RUNOUT");
+		FmAddText(c, FmMatRunout, 264, x, w, TextAlignment::Centre, "RUNOUT");
 		DisplayField::SetDefaultColours(FmMuted, FmTile);
 		FmAddText(c, FmMatSpool, 264, x, w, TextAlignment::Centre, "");
 		FmAddCard(c, FmMatChip, 215, x + 10, 20, 20, FmTile, FmBorder);
