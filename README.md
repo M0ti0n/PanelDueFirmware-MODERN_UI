@@ -389,11 +389,11 @@ v3-7.0c
 
 | PanelDue model | Download |
 | --- | --- |
-| **v3 5.0"** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_v3-5.0_v12102026_V2-1.bin) |
-| **v3 7.0"** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_v3-7.0_v12102026_V2-1.bin) |
-| **v3 7.0c** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_v3-7.0-c_v12102026_V2-1.bin) |
-| **5.0i** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_5.0-i_v12102026_V2-1.bin) |
-| **7.0i** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_7.0-i_v12102026_V2-1.bin) |
+| **v3 5.0"** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_v3-5.0_19122026.bin) |
+| **v3 7.0"** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_v3-7.0_19122026.bin) |
+| **v3 7.0c** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_v3-7.0-c_19122026.bin) |
+| **5.0i** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_5.0-i_19122026.bin) |
+| **7.0i** | [Download latest](last%20versions%20compiled/paneldue_MODERN_UI_7.0-i_19122026.bin) |
 
 ### Endless spool macro template
 
