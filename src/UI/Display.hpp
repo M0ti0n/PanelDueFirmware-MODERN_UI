@@ -55,7 +55,8 @@ enum class UiPage : uint8_t
     SystemConsole,
     SystemSettings,
 
-	FilamentManagement
+	FilamentManagement,
+	FilamentStorage
 };
 
 class ButtonBase;

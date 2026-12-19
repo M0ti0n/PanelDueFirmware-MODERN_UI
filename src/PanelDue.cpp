@@ -805,7 +805,10 @@ static void PollExtraLiveValues(uint32_t now)
 			seqs[i].state = SeqStateUpdate;
 			lastLayerPoll = now;
 		}
-		else if (jobPage && seqs[i].seqid == rcvSeqsLiveExtrusionRate && now - lastExtrusionPoll >= extrusionPollInterval
+		// move.currentMove (speeds and extrusion rate) whenever the PRINTING page is shown, also when idle: RRF 3.7 only sends these
+		// here, and without this the SPEED tiles would keep the last print's values. RRF 3.6 and earlier send them in the regular
+		// live request, so the request is skipped there.
+		else if (UI::IsJobStatusPageShown() && seqs[i].seqid == rcvSeqsLiveExtrusionRate && now - lastExtrusionPoll >= extrusionPollInterval
 				 && now - lastRegularExtrusionSample >= regularSampleFreshTime)
 		{
 			seqs[i].state = SeqStateUpdate;
@@ -2407,7 +2410,10 @@ static void ProcessReceivedValue(StringRef id, const char data[], const size_t i
 
 	// Push messages
 	case rcvPushResponse:
-		MessageLog::SaveMessage(data);
+		if (!UI::ProcessSpoolResponse(data))			// answers of the spool storage macros are data, not console messages
+		{
+			MessageLog::SaveMessage(data);
+		}
 		break;
 
 	case rcvPushMessage:
@@ -3001,7 +3007,10 @@ int main(void)
 	// Hide all tools and heater related columns initially
 	UI::AllToolsSeen();
 
-	debugField->Show(false);					// show the debug field only if debugging is enabled
+	if (debugField != nullptr)
+	{
+		debugField->Show(false);				// show the debug field only if debugging is enabled
+	}
 
 	// Display the Control tab. This also refreshes the display.
 	UI::ShowDefaultPage();

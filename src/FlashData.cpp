@@ -51,7 +51,8 @@ bool FlashData::operator==(const FlashData& other)
 		&& filamentMode == other.filamentMode
 		&& memcmp(slotColour, other.slotColour, sizeof(slotColour)) == 0
 		&& memcmp(slotMaterial, other.slotMaterial, sizeof(slotMaterial)) == 0
-		&& fanDisplay == other.fanDisplay;
+		&& fanDisplay == other.fanDisplay
+		&& spoolStorage == other.spoolStorage;
 }
 
 void FlashData::SetDefaults()
@@ -79,6 +80,7 @@ void FlashData::SetDefaults()
 	memset(slotColour, 0, sizeof(slotColour));
 	memset(slotMaterial, 0, sizeof(slotMaterial));
 	fanDisplay = 0;										// not set = %
+	spoolStorage = 0;									// not set: FIL. MANAGEMENT does not ask the Duet for spools
 	magic = magicVal;
 }
 

@@ -53,6 +53,7 @@ namespace UI
 	extern bool IsSetupTab();
 	extern bool IsJobStatusPageShown();
 	extern bool IsFilamentPageShown();
+	extern bool ProcessSpoolResponse(const char *data);	// true if 'data' was an answer of the spool macros (not for the console)
 	extern void UpdateExtruderFilament(size_t extruder, const char *name);
 	extern void BeginFilamentMonitors();
 	extern void UpdateFilamentMonitorStatus(size_t extruder, const char *status);
