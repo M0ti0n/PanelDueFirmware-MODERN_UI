@@ -5508,6 +5508,23 @@ static void CloseStandardPopup()
 	standardPopupChoiceCount = 0;
 }
 
+// Close the standard popup without repainting the page, because the next popup (same size and place) follows at
+// once and covers it. Call PopupSwapDone() after opening the next one: it repaints if none was opened after all.
+static void SwapStandardPopup()
+{
+	mgr.ClearPopup(false);
+	standardPopupContext = StandardPopupContext::None;
+	standardPopupChoiceCount = 0;
+}
+
+static void PopupSwapDone()
+{
+	if (mgr.GetPopup() == nullptr)
+	{
+		mgr.Refresh(true);
+	}
+}
+
 // =====================================================================================================
 // FILASNAKE - a Nokia-style snake game drawn inside the shared standard popup.
 // Board on the left (20 x 20 cells of 20 px), score tiles and a D-pad on the right.
@@ -7007,12 +7024,20 @@ static void SpRefreshFields()
 	}
 }
 
+// Repaint the page. The whole screen only when the tile changes between the spool and a message (its fields and width
+// change) or something left the screen stale; a new message only repaints its own lines, so nothing flashes.
+static bool spPaintedFound = false;						// the screen shows the spool details
+static bool spScreenStale = false;						// the number pad's picture is still on the screen (ADD NEW check)
+
 static void SpRefresh()
 {
 	SpRefreshFields();
 	if (currentUiPage == UiPage::FilamentStorage)
 	{
-		mgr.Refresh(true);
+		const bool found = (spState == SpState::Found);
+		mgr.Refresh(found || spPaintedFound || spScreenStale || spTile->HasChanged());
+		spPaintedFound = found;
+		spScreenStale = false;
 	}
 }
 
@@ -7027,14 +7052,18 @@ static void SpClear()
 	SpRefresh();
 }
 
-// Look a spool up; 'forNew' = check that the number is free for a new spool
+// Look a spool up; 'forNew' = check that the number is free for a new spool. That check shows nothing: the number pad
+// stays on the screen until the material popup replaces it (or the spool is found / the Duet does not answer).
 static void SpLookup(unsigned int number, bool forNew)
 {
 	spNum = number;
 	spAddAfterLookup = forNew;
 	spDirty = false;
 	SpSendFind();
-	SpRefresh();
+	if (!forNew)
+	{
+		SpRefresh();
+	}
 }
 
 static void SpOpenNumpad(NumericPopupContext context, int32_t value)
@@ -7088,13 +7117,15 @@ static void SpStartMaterialFlow(bool isNew)
 
 static void SpColourDone(bool colourChosen)
 {
-	CloseStandardPopup();
 	if (!colourChosen)
 	{
+		CloseStandardPopup();
 		spNew = false;									// X on the colour: nothing changes
 		return;
 	}
+	SwapStandardPopup();
 	SpOpenNumpad(NumericPopupContext::SpoolWeight, spNew ? 1000 : spWeight);
+	PopupSwapDone();
 }
 
 static void SpSendSave(const char *material, int colour, int32_t weight, bool isNew)
@@ -7107,14 +7138,18 @@ static void SpSendSave(const char *material, int colour, int32_t weight, bool is
 static void SpWeightDone(int32_t weight)
 {
 	const char * const name = FmMaterialName(fmPendingMaterial);
-	if (name == nullptr) return;
+	if (name == nullptr)
+	{
+		SpRefresh();									// repaints over the number pad's picture
+		return;
+	}
 	if (spNew)
 	{
 		spNew = false;
 		SpSendSave(name, fmPendingColour, weight, true);	// the confirm of ADD NEW saves at once
 		SpSendFind();
 		SpSendTools();
-		SpRefresh();
+		SpRefreshFields();								// shown when the Duet answers (the number pad's picture stays until then)
 	}
 	else
 	{
@@ -7137,7 +7172,15 @@ static bool SpNumpadOk(int32_t value)
 		return false;
 	}
 	numericPopupContext = NumericPopupContext::Temperature;
-	mgr.ClearPopup();
+	if (context == NumericPopupContext::SpoolNewNumber || context == NumericPopupContext::SpoolWeight)
+	{
+		mgr.ClearPopup(false);							// keep its picture until the next popup or the spool covers it
+		spScreenStale = true;
+	}
+	else
+	{
+		mgr.ClearPopup();
+	}
 	if (context == NumericPopupContext::SpoolWeight)
 	{
 		SpWeightDone(value);
@@ -7257,6 +7300,8 @@ static void SpShowPage()
 	SpRefreshFields();
 	SyncTopTabHighlight();
 	mgr.Refresh(true);
+	spPaintedFound = (spState == SpState::Found);
+	spScreenStale = false;
 }
 
 // EXTRUDE page: tell the Duet what went through the active tool, so its spool counts it. Not during a print: RRF
@@ -7324,8 +7369,8 @@ static void FmSourceManual()
 {
 	const unsigned int column = (unsigned int)fmSourceColumn;
 	const int tool = (column < FmColumns) ? fmColumnTool[column] : -1;
-	CloseStandardPopup();
-	if (tool < 0 || tool >= (int)FmMaxSlots) return;
+	SwapStandardPopup();
+	if (tool < 0 || tool >= (int)FmMaxSlots) { PopupSwapDone(); return; }
 	if (fmSpoolNum[tool] != 0)
 	{
 		// MANUAL keeps no spool data: take the spool off first, so the tile and the storage cannot disagree
@@ -7338,14 +7383,15 @@ static void FmSourceManual()
 		return;
 	}
 	FmStartChange(column);
+	PopupSwapDone();
 }
 
 static void FmSpoolOffConfirmed()
 {
 	const unsigned int column = (unsigned int)fmSourceColumn;
 	const int tool = (column < FmColumns) ? fmColumnTool[column] : -1;
-	CloseStandardPopup();
-	if (tool < 0 || tool >= (int)FmMaxSlots) return;
+	SwapStandardPopup();
+	if (tool < 0 || tool >= (int)FmMaxSlots) { PopupSwapDone(); return; }
 	SerialIo::Sendf("M98 P\"0:/sys/spools/spool-assign.g\" S0 L%d\n", tool);
 	if (spState == SpState::Found && spToolSaved == tool)
 	{
@@ -7354,13 +7400,14 @@ static void FmSpoolOffConfirmed()
 	fmSpoolNum[tool] = 0;
 	SpSendTools();
 	FmStartChange(column);
+	PopupSwapDone();
 }
 
 static void FmSourceSpool()
 {
 	const int tool = ((unsigned int)fmSourceColumn < FmColumns) ? fmColumnTool[fmSourceColumn] : -1;
-	CloseStandardPopup();
-	if (tool < 0 || tool >= (int)FmMaxSlots) return;
+	SwapStandardPopup();
+	if (tool < 0 || tool >= (int)FmMaxSlots) { PopupSwapDone(); return; }
 	spPendingTool = tool;								// used only if this number pad is confirmed
 	spPendingLoad = fmSourceLoad;
 	if (fmSourceLoad && (!fmFoldersLoaded || SystemTick::GetTickCount() - fmFoldersRequestedAt > 30000))
@@ -7368,6 +7415,7 @@ static void FmSourceSpool()
 		FmRequestFolders();								// the spool's material must have a folder for M701
 	}
 	SpOpenNumpad(NumericPopupContext::SpoolNumber, 0);
+	PopupSwapDone();
 }
 
 // MACROS mode, CHANGE -> SPOOL: the spool was found, load its material into the tool and put the spool on it
@@ -9021,17 +9069,21 @@ namespace UI
 			if (waiting && (unsigned int)num(1) == spNum)
 			{
 				spState = SpState::NotFound;
+				if (spAddAfterLookup)
+				{
+					// The number is free: straight on to material, colour, weight. The tile changes behind the popup.
+					spAddAfterLookup = false;
+					SpStartMaterialFlow(true);
+					SpRefreshFields();
+					spScreenStale = false;
+					break;
+				}
 				SpRefresh();
 				if (spLoadTool >= 0)
 				{
 					spLoadTool = -1;
 					message.printf("Spool #%04u is not in the storage.", spNum);
 					ShowModernAlert(message.c_str());
-				}
-				if (spAddAfterLookup)
-				{
-					spAddAfterLookup = false;
-					SpStartMaterialFlow(true);			// the number is free: material, colour, weight
 				}
 			}
 			break;
@@ -11369,12 +11421,14 @@ namespace UI
 
 			case evSpoolNumber:
 				mgr.Press(bp, false); currentButton.Clear();
+				if (spScreenStale) break;						// ADD NEW check running: the screen still shows the number pad
 				spPendingTool = -1;							// the number box looks up only
 				SpOpenNumpad(NumericPopupContext::SpoolNumber, 0);
 				break;
 
 			case evSpoolAddNew:
 				mgr.Press(bp, false); currentButton.Clear();
+				if (spScreenStale) break;
 				if (spState == SpState::NotFound)
 				{
 					SpStartMaterialFlow(true);				// the number just looked up is free: use it
@@ -11408,11 +11462,13 @@ namespace UI
 
 			case evSpoolCancel:
 				mgr.Press(bp, false); currentButton.Clear();
+				if (spScreenStale) break;
 				SpCancel();
 				break;
 
 			case evSpoolConfirm:
 				mgr.Press(bp, false); currentButton.Clear();
+				if (spScreenStale) break;
 				SpConfirm();
 				break;
 
