@@ -6071,7 +6071,7 @@ static bool spAddAfterLookup = false;					// the lookup checks that the number f
 static bool spNew = false;								// the material/colour/weight steps are for a new spool
 static bool spDirty = false;							// material, colour or weight changed in the tile, not saved yet
 static unsigned int spNum = 0;							// spool in the tile, 0 = none
-static String<20> spMat;
+static String<32> spMat;								// as long as a /filaments folder name
 static int spCol = -1;									// palette index, -1 = none
 static int32_t spWeight = 0, spUsed = 0;				// grams
 static int spTool = -1, spToolSaved = -1;				// tool in the tile / tool stored on the Duet, -1 = none
@@ -6079,6 +6079,8 @@ static int spAssignPending = -1;
 static uint32_t spBusyAt = 0;
 static int spForTool = -1;								// the spool looked up next goes on this tool (tile -> SPOOL), not saved yet
 static int spLoadTool = -1;								// the spool looked up next is loaded into this tool (CHANGE -> SPOOL)
+static int spPendingTool = -1;							// SPOOL chosen for this tool; becomes spForTool/spLoadTool when the number pad is confirmed
+static bool spPendingLoad = false;
 static int fmSourceColumn = -1;							// column of the MANUAL / SPOOL popup
 static bool fmSourceLoad = false;						// that popup came from CHANGE / LOAD (MACROS mode)
 static constexpr int SpNoTool = 99;						// value of the NONE choice in the tool popup
@@ -7116,6 +7118,10 @@ static bool SpNumpadOk(int32_t value)
 	}
 	else
 	{
+		// SPOOL from a FILAMENT MANAGEMENT tool: the answer puts the spool on that tool (or loads it)
+		spForTool = (context == NumericPopupContext::SpoolNumber && !spPendingLoad) ? spPendingTool : -1;
+		spLoadTool = (context == NumericPopupContext::SpoolNumber && spPendingLoad) ? spPendingTool : -1;
+		spPendingTool = -1;
 		SpLookup((unsigned int)value, context == NumericPopupContext::SpoolNewNumber);
 		if (spForTool >= 0)
 		{
@@ -7194,7 +7200,7 @@ static void SpConfirm()
 	if (spTool >= 0 && spTool < (int)FmMaxSlots)
 	{
 		// The material tile of that tool shows the spool's colour, and in PANEL mode also its material
-		if (spCol >= 0) nvData.SetSlotColour((size_t)spTool, (uint8_t)spCol);
+		nvData.SetSlotColour((size_t)spTool, (spCol >= 0) ? (uint8_t)spCol : FmNone);
 		const int material = FmFindMaterial(spMat.c_str());
 		if (FmPanelMode() && material >= 0) nvData.SetSlotMaterial((size_t)spTool, (uint8_t)material);
 		if (nvData.IsSaveNeeded()) SaveSettings();
@@ -7291,8 +7297,9 @@ static void FmToolAction(unsigned int column, bool load)
 static void FmSourceManual()
 {
 	const unsigned int column = (unsigned int)fmSourceColumn;
-	const int tool = fmColumnTool[column];
+	const int tool = (column < FmColumns) ? fmColumnTool[column] : -1;
 	CloseStandardPopup();
+	if (tool < 0 || tool >= (int)FmMaxSlots) return;
 	if (fmSpoolNum[tool] != 0)
 	{
 		// MANUAL keeps no spool data: take the spool off first, so the tile and the storage cannot disagree
@@ -7310,8 +7317,9 @@ static void FmSourceManual()
 static void FmSpoolOffConfirmed()
 {
 	const unsigned int column = (unsigned int)fmSourceColumn;
-	const int tool = fmColumnTool[column];
+	const int tool = (column < FmColumns) ? fmColumnTool[column] : -1;
 	CloseStandardPopup();
+	if (tool < 0 || tool >= (int)FmMaxSlots) return;
 	SerialIo::Sendf("M98 P\"0:/sys/spools/spool-assign.g\" S0 L%d\n", tool);
 	if (spState == SpState::Found && spToolSaved == tool)
 	{
@@ -7324,19 +7332,14 @@ static void FmSpoolOffConfirmed()
 
 static void FmSourceSpool()
 {
-	const int tool = fmColumnTool[fmSourceColumn];
+	const int tool = ((unsigned int)fmSourceColumn < FmColumns) ? fmColumnTool[fmSourceColumn] : -1;
 	CloseStandardPopup();
-	if (fmSourceLoad)
+	if (tool < 0 || tool >= (int)FmMaxSlots) return;
+	spPendingTool = tool;								// used only if this number pad is confirmed
+	spPendingLoad = fmSourceLoad;
+	if (fmSourceLoad && (!fmFoldersLoaded || SystemTick::GetTickCount() - fmFoldersRequestedAt > 30000))
 	{
-		spLoadTool = tool;
-		if (!fmFoldersLoaded || SystemTick::GetTickCount() - fmFoldersRequestedAt > 30000)
-		{
-			FmRequestFolders();							// the spool's material must have a folder for M701
-		}
-	}
-	else
-	{
-		spForTool = tool;
+		FmRequestFolders();								// the spool's material must have a folder for M701
 	}
 	SpOpenNumpad(NumericPopupContext::SpoolNumber, 0);
 }
@@ -7364,9 +7367,9 @@ static void SpLoadIntoTool(int tool)
 	SerialIo::Sendf("M98 P\"0:/sys/spools/spool-assign.g\" S%u L%d\n", spNum, tool);
 	RequestExtruderUpdate(120000);
 	spTool = spToolSaved = tool;
-	if (tool < (int)FmMaxSlots && spCol >= 0)
+	if (tool < (int)FmMaxSlots)
 	{
-		nvData.SetSlotColour((size_t)tool, (uint8_t)spCol);
+		nvData.SetSlotColour((size_t)tool, (spCol >= 0) ? (uint8_t)spCol : FmNone);
 		if (nvData.IsSaveNeeded()) SaveSettings();
 	}
 	if (tool < (int)FmMaxSlots) fmSpoolNum[tool] = (uint16_t)spNum;
@@ -9018,7 +9021,7 @@ namespace UI
 					{
 						// A tool with a spool shows the spool's colour, and in PANEL mode its material
 						const int32_t colour = num(5);
-						if (colour >= 0 && colour < (int32_t)FmPaletteSize) nvData.SetSlotColour((size_t)tool, (uint8_t)colour);
+						nvData.SetSlotColour((size_t)tool, (colour >= 0 && colour < (int32_t)FmPaletteSize) ? (uint8_t)colour : FmNone);
 						const int material = FmFindMaterial(field[6]);
 						if (FmPanelMode() && material >= 0) nvData.SetSlotMaterial((size_t)tool, (uint8_t)material);
 						if (nvData.IsSaveNeeded()) SaveSettings();
@@ -9034,6 +9037,7 @@ namespace UI
 		case 'S':										// saved, or why not
 			if (num(1) == 2)
 			{
+				spForTool = -1;							// the lookup after it shows the spool that has the number: not for the tool
 				message.printf("Spool #%04ld is already in the storage.", (long)num(2));
 				ShowModernAlert(message.c_str());
 			}
@@ -9137,6 +9141,7 @@ namespace UI
 		if (spState == SpState::Busy && now - spBusyAt > 8000)
 		{
 			spState = SpState::NoAnswer;
+			spForTool = -1;
 			SpRefresh();
 			if (spLoadTool >= 0)
 			{
@@ -10769,7 +10774,7 @@ namespace UI
 				if (controlTempNumpadPopup != nullptr && mgr.GetPopup() == controlTempNumpadPopup)
 				{
 #if DISPLAY_X == 800
-					spForTool = spLoadTool = -1;				// a SPOOL choice from FILAMENT MANAGEMENT was cancelled
+					spPendingTool = -1;							// a SPOOL choice from FILAMENT MANAGEMENT was cancelled
 #endif
 					if (numericPopupContext != NumericPopupContext::Temperature)
 					{
@@ -11338,7 +11343,7 @@ namespace UI
 
 			case evSpoolNumber:
 				mgr.Press(bp, false); currentButton.Clear();
-				spForTool = spLoadTool = -1;
+				spPendingTool = -1;							// the number box looks up only
 				SpOpenNumpad(NumericPopupContext::SpoolNumber, 0);
 				break;
 

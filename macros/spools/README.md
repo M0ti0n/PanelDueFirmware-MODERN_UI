@@ -26,7 +26,8 @@ Nothing has to be added to `config.g`.
 
 | File | What it does |
 |---|---|
-| `spool-init.g` | Declares the shared globals (`global.spl...`). Every macro runs it first. |
+| `spool-init.g` | Declares the shared globals (`global.spl...`). |
+| `spool-lock.g` | Every spool macro takes this lock first. RRF runs macros on different channels at the same time (e.g. a purge during a print while the panel looks a spool up), and they share the globals. |
 | `spool-find.g S<n>` | Looks spool n up and answers the panel. |
 | `spool-save.g` | Saves a new or edited spool. A new spool is refused if its number is already used. |
 | `spool-write.g S<n>` | Writes the globals to the spool's file. |
@@ -83,3 +84,4 @@ mm of filament are turned into grams with the spool's diameter and density.
 - **EXTRUDE page on the PanelDue:** outside prints the panel calls `spool-add.g` itself (RETRACT counts
   back). During a print RRF's count already includes it.
 - Not counted: `G1 E` typed in the console, and macros without a `spool-add.g` line.
+- Two tools that use the same extruder drive would both count that drive's filament.
