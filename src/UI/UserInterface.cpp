@@ -4046,7 +4046,11 @@ static void ShowM291NumericRangeError()
 	const Colour error = UTFT::fromRGB(201, 50, 24);
 	const Colour glyph = UTFT::fromRGB(245, 245, 245);
 	controlTempNumpadResourceField->SetColours(glyph, error);
-	controlTempNumpadResourceField->SetText("OUT OF RANGE");
+	// The label is 160 px wide: "OUT OF RANGE" did not fit. Spool numbers show their range instead.
+	controlTempNumpadResourceField->SetText(
+		(numericPopupContext == NumericPopupContext::SpoolWeight) ? "1-99999"
+		: (numericPopupContext == NumericPopupContext::SpoolNumber || numericPopupContext == NumericPopupContext::SpoolNewNumber) ? "1 - 9999"
+		: "INVALID");
 	mgr.GetPopup()->Refresh(false);
 }
 
