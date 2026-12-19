@@ -177,7 +177,9 @@ enum class StandardPopupContext : uint8_t
 	SettingsOrientation,
 	SettingsFilamentMode,
 	SpoolDelete,			// FIL. STORAGE: delete confirmation
-	SpoolAssign			// FIL. STORAGE: which tool the spool is on
+	SpoolAssign,			// FIL. STORAGE: which tool the spool is on
+	FilamentSource,			// FILAMENT MANAGEMENT: MANUAL or SPOOL for a tool
+	FilamentSpoolOff		// FILAMENT MANAGEMENT: MANUAL takes the spool off the tool
 };
 static StandardPopupContext standardPopupContext = StandardPopupContext::None;
 static PopupWindow *standardPopup = nullptr;
@@ -4318,6 +4320,8 @@ static bool ControlExtrudeTemperatureReady(bool retract)
 	return true;
 }
 
+static void SpReportExtrusion(bool retract, const char *mm);
+
 static void SendControlExtrudeAction(bool retract)
 {
 	if (!ControlExtrudeTemperatureReady(retract))
@@ -4328,6 +4332,7 @@ static void SendControlExtrudeAction(bool retract)
 		retract ? "-" : "",
 		controlExtrudeDistanceParam[controlExtrudeSelectedDistance],
 		controlExtrudeSpeedFeedrate[controlExtrudeSelectedSpeed]);
+	SpReportExtrusion(retract, controlExtrudeDistanceParam[controlExtrudeSelectedDistance]);
 }
 
 static void CreateControlExtrusionTabFields(const ColourScheme& colours)
@@ -6072,6 +6077,10 @@ static int32_t spWeight = 0, spUsed = 0;				// grams
 static int spTool = -1, spToolSaved = -1;				// tool in the tile / tool stored on the Duet, -1 = none
 static int spAssignPending = -1;
 static uint32_t spBusyAt = 0;
+static int spForTool = -1;								// the spool looked up next goes on this tool (tile -> SPOOL), not saved yet
+static int spLoadTool = -1;								// the spool looked up next is loaded into this tool (CHANGE -> SPOOL)
+static int fmSourceColumn = -1;							// column of the MANUAL / SPOOL popup
+static bool fmSourceLoad = false;						// that popup came from CHANGE / LOAD (MACROS mode)
 static constexpr int SpNoTool = 99;						// value of the NONE choice in the tool popup
 
 // Page fields
@@ -6774,20 +6783,28 @@ static void FmUnload()
 }
 
 // Material popup for the tool in a column (CHANGE/LOAD in MACROS mode, the material tile in PANEL mode)
-static void FmStartChange(unsigned int column)
+// MACROS mode: may the filament of this column's tool be loaded/changed now?
+static bool FmChangeAllowed(unsigned int column)
 {
-	if (column >= FmColumns || fmColumnTool[column] < 0) return;
-	if (!FmPanelMode() && IsModernPageLockedByPrint(true))
+	if (FmPanelMode()) return true;
+	if (IsModernPageLockedByPrint(true))
 	{
 		ShowModernAlert("Filament change is unavailable while the print is running.");
-		return;
+		return false;
 	}
-	if (!FmPanelMode() && GetStatus() == OM::PrinterStatus::paused && fmColumnTool[column] != currentTool)
+	if (GetStatus() == OM::PrinterStatus::paused && fmColumnTool[column] != currentTool)
 	{
 		// A tool change (T<n>) in the middle of a paused print would park the active tool and pick up another one
 		ShowModernAlert("While the print is paused only the filament of the active tool can be changed.");
-		return;
+		return false;
 	}
+	return true;
+}
+
+static void FmStartChange(unsigned int column)
+{
+	if (column >= FmColumns || fmColumnTool[column] < 0) return;
+	if (!FmChangeAllowed(column)) return;
 	fmPopupTool = fmColumnTool[column];
 	fmFlow = FmFlow::Change;
 	fmPendingMaterial = FmSlotMaterialCode(fmPopupTool);
@@ -6974,6 +6991,7 @@ static void SpRefresh()
 // Back to the empty search tile
 static void SpClear()
 {
+	spForTool = -1;
 	spState = SpState::Empty;
 	spNum = 0;
 	spDirty = false;
@@ -7080,6 +7098,8 @@ static void SpWeightDone(int32_t weight)
 	}
 }
 
+static void SpShowPage();
+
 // OK on the number pad in a FIL. STORAGE context. Returns false when the value is out of range.
 static bool SpNumpadOk(int32_t value)
 {
@@ -7097,6 +7117,10 @@ static bool SpNumpadOk(int32_t value)
 	else
 	{
 		SpLookup((unsigned int)value, context == NumericPopupContext::SpoolNewNumber);
+		if (spForTool >= 0)
+		{
+			SpShowPage();								// tile -> SPOOL: show it on FIL. STORAGE, set on the tool
+		}
 	}
 	return true;
 }
@@ -7201,6 +7225,171 @@ static void SpShowPage()
 	SpRefreshFields();
 	SyncTopTabHighlight();
 	mgr.Refresh(true);
+}
+
+// EXTRUDE page: tell the Duet what went through the active tool, so its spool counts it. Not during a print: RRF
+// counts that itself (spool-used.g at the end of the print).
+static void SpReportExtrusion(bool retract, const char *mm)
+{
+	if (nvData.GetSpoolStorageUsed() && !PrintInProgress() && currentTool >= 0 && currentTool < (int)FmMaxSlots
+		&& fmSpoolNum[currentTool] != 0)
+	{
+		SerialIo::Sendf("M98 P\"0:/sys/spools/spool-add.g\" L%d E%s%s\n", currentTool, retract ? "-" : "", mm);
+		fmSpoolToolsDueAt = SystemTick::GetTickCount() + 3000;		// then read the grams left again
+		if (fmSpoolToolsDueAt == 0) fmSpoolToolsDueAt = 1;
+	}
+}
+
+// ---- FILAMENT MANAGEMENT tool: MANUAL (material and colour on the panel only) or SPOOL (from FIL. STORAGE).
+// Only once the spool macros have answered; without them a tap goes straight to MANUAL as before.
+// PANEL mode: from the material tile, SPOOL opens FIL. STORAGE with the spool set on the tool (tick saves).
+// MACROS mode: from CHANGE / LOAD, SPOOL loads the spool's material (M701) and puts the spool on the tool.
+static void FmOpenSourcePopup(unsigned int column, bool load)
+{
+	const int tool = fmColumnTool[column];
+	fmSourceColumn = (int)column;
+	fmSourceLoad = load;
+	standardPopupContext = StandardPopupContext::FilamentSource;
+	fmPopupTitleText.printf("T%d", tool);
+	ConfigureStandardPopupTitle(fmPopupTitleText.c_str(), false);
+	ResetStandardPopupContent();
+	if (fmSpoolNum[tool] != 0) fmPopupInfoText.printf("Spool #%04u, %d g left", fmSpoolNum[tool], fmSpoolLeft[tool]);
+	else fmPopupInfoText.copy("No spool on this tool");
+	FmPopupLine(standardPopupInfoFields[0], 70, 100, 520, fmPopupInfoText.c_str());
+	static const char * const labels[2] = { "MANUAL", "SPOOL" };
+	standardPopupChoiceCount = 2;
+	for (size_t i = 0; i < 2; ++i)
+	{
+		ModernTextButton * const b = standardPopupChoiceButtons[i];
+		const PixelNumber x = 170 + i * 170;
+		b->SetPosition(x, 180);
+		b->SetPositionAndWidth(x, 150);
+		b->SetColours(FmText, FmTile);
+		b->SetText(labels[i]);
+		b->SetEvent(evStandardPopupChoice, (int)i);
+		standardPopupChoiceValues[i] = (int)i;
+		b->Show(true);
+	}
+	standardPopupConfirmButton->Show(false);			// a choice acts at once
+	standardPopupCancelButton->SetPosition(275, 332);
+	mgr.SetPopup(standardPopup, AutoPlace, AutoPlace);
+}
+
+// MANUAL / tile tap / CHANGE entry point of a column
+static void FmToolAction(unsigned int column, bool load)
+{
+	if (column >= FmColumns || fmColumnTool[column] < 0) return;
+	if (load && !FmChangeAllowed(column)) return;
+	if (!nvData.GetSpoolStorageUsed())
+	{
+		FmStartChange(column);
+		return;
+	}
+	FmOpenSourcePopup(column, load);
+}
+
+static void FmSourceManual()
+{
+	const unsigned int column = (unsigned int)fmSourceColumn;
+	const int tool = fmColumnTool[column];
+	CloseStandardPopup();
+	if (fmSpoolNum[tool] != 0)
+	{
+		// MANUAL keeps no spool data: take the spool off first, so the tile and the storage cannot disagree
+		standardPopupContext = StandardPopupContext::FilamentSpoolOff;
+		ConfigureStandardPopupTitle(fmPopupTitleText.c_str(), false);
+		ResetStandardPopupContent();
+		fmPopupInfoText.printf("Take spool #%04u off T%d?", fmSpoolNum[tool], tool);
+		ConfigureStandardPopupInformation(fmPopupInfoText.c_str(), "MANUAL keeps no spool data.");
+		mgr.SetPopup(standardPopup, AutoPlace, AutoPlace);
+		return;
+	}
+	FmStartChange(column);
+}
+
+static void FmSpoolOffConfirmed()
+{
+	const unsigned int column = (unsigned int)fmSourceColumn;
+	const int tool = fmColumnTool[column];
+	CloseStandardPopup();
+	SerialIo::Sendf("M98 P\"0:/sys/spools/spool-assign.g\" S0 L%d\n", tool);
+	if (spState == SpState::Found && spToolSaved == tool)
+	{
+		spTool = spToolSaved = -1;						// the storage tile, if it shows that spool
+	}
+	fmSpoolNum[tool] = 0;
+	SpSendTools();
+	FmStartChange(column);
+}
+
+static void FmSourceSpool()
+{
+	const int tool = fmColumnTool[fmSourceColumn];
+	CloseStandardPopup();
+	if (fmSourceLoad)
+	{
+		spLoadTool = tool;
+		if (!fmFoldersLoaded || SystemTick::GetTickCount() - fmFoldersRequestedAt > 30000)
+		{
+			FmRequestFolders();							// the spool's material must have a folder for M701
+		}
+	}
+	else
+	{
+		spForTool = tool;
+	}
+	SpOpenNumpad(NumericPopupContext::SpoolNumber, 0);
+}
+
+// MACROS mode, CHANGE -> SPOOL: the spool was found, load its material into the tool and put the spool on it
+static void SpLoadIntoTool(int tool)
+{
+	FmBuildMaterialList();
+	bool hasFolder = false;
+	for (unsigned int i = 0; i < fmPopupListCount && !hasFolder; ++i)
+	{
+		const char * const name = FmMaterialName(fmPopupList[i]);
+		hasFolder = (name != nullptr && strcmp(name, spMat.c_str()) == 0);
+	}
+	if (!hasFolder)
+	{
+		String<48> message;
+		message.printf("No folder 0:/filaments/%s", spMat.c_str());
+		ShowModernAlert(message.c_str());
+		return;
+	}
+	if (tool != currentTool) SerialIo::Sendf("T%d\n", tool);
+	if (FmSlotMaterialName(tool) != nullptr) SerialIo::Sendf("M702\n");
+	SerialIo::Sendf("M701 S\"%s\"\n", spMat.c_str());
+	SerialIo::Sendf("M98 P\"0:/sys/spools/spool-assign.g\" S%u L%d\n", spNum, tool);
+	RequestExtruderUpdate(120000);
+	spTool = spToolSaved = tool;
+	if (tool < (int)FmMaxSlots && spCol >= 0)
+	{
+		nvData.SetSlotColour((size_t)tool, (uint8_t)spCol);
+		if (nvData.IsSaveNeeded()) SaveSettings();
+	}
+	if (tool < (int)FmMaxSlots) fmSpoolNum[tool] = (uint16_t)spNum;
+	SpSendTools();
+	if (currentUiPage == UiPage::FilamentManagement)
+	{
+		mgr.Refresh(FilamentRefreshPage());
+	}
+}
+
+// MACROS mode, tap on a tool's material tile: with a spool, show the spool; without, pick the colour as before
+static void FmTileTapMacros(unsigned int column)
+{
+	if (column >= FmColumns || fmColumnTool[column] < 0) return;
+	const int tool = fmColumnTool[column];
+	if (nvData.GetSpoolStorageUsed() && fmSpoolNum[tool] != 0)
+	{
+		spForTool = spLoadTool = -1;
+		SpLookup(fmSpoolNum[tool], false);
+		SpShowPage();
+		return;
+	}
+	FmStartColourOnly(column);
 }
 
 static void CreateFilamentStoragePageFields()
@@ -8778,7 +8967,18 @@ namespace UI
 				spTool = spToolSaved = num(6);
 				spDirty = false;
 				spState = SpState::Found;
+				if (spForTool >= 0)
+				{
+					spTool = spForTool;							// FILAMENT MANAGEMENT tile -> SPOOL: on that tool, tick saves
+					spForTool = -1;
+				}
 				SpRefresh();
+				if (spLoadTool >= 0)
+				{
+					const int tool = spLoadTool;
+					spLoadTool = -1;
+					SpLoadIntoTool(tool);						// CHANGE -> SPOOL: load it
+				}
 				if (spAddAfterLookup)
 				{
 					spAddAfterLookup = false;
@@ -8793,6 +8993,12 @@ namespace UI
 			{
 				spState = SpState::NotFound;
 				SpRefresh();
+				if (spLoadTool >= 0)
+				{
+					spLoadTool = -1;
+					message.printf("Spool #%04u is not in the storage.", spNum);
+					ShowModernAlert(message.c_str());
+				}
 				if (spAddAfterLookup)
 				{
 					spAddAfterLookup = false;
@@ -8808,6 +9014,15 @@ namespace UI
 				{
 					fmSpoolNum[tool] = (uint16_t)((num(2) > 0) ? num(2) : 0);
 					fmSpoolLeft[tool] = (int16_t)constrain<int32_t>(num(3) - num(4), -32000, 32000);
+					if (fmSpoolNum[tool] != 0 && count >= 7)
+					{
+						// A tool with a spool shows the spool's colour, and in PANEL mode its material
+						const int32_t colour = num(5);
+						if (colour >= 0 && colour < (int32_t)FmPaletteSize) nvData.SetSlotColour((size_t)tool, (uint8_t)colour);
+						const int material = FmFindMaterial(field[6]);
+						if (FmPanelMode() && material >= 0) nvData.SetSlotMaterial((size_t)tool, (uint8_t)material);
+						if (nvData.IsSaveNeeded()) SaveSettings();
+					}
 					if (currentUiPage == UiPage::FilamentManagement && !mgr.IsPopupActive(standardPopup))
 					{
 						mgr.Refresh(FilamentRefreshPage());
@@ -8923,6 +9138,11 @@ namespace UI
 		{
 			spState = SpState::NoAnswer;
 			SpRefresh();
+			if (spLoadTool >= 0)
+			{
+				spLoadTool = -1;
+				ShowModernAlert("No answer from the Duet.");
+			}
 		}
 		{
 			static bool wasPrinting = false;
@@ -10548,6 +10768,9 @@ namespace UI
 			case evNumericCancel:
 				if (controlTempNumpadPopup != nullptr && mgr.GetPopup() == controlTempNumpadPopup)
 				{
+#if DISPLAY_X == 800
+					spForTool = spLoadTool = -1;				// a SPOOL choice from FILAMENT MANAGEMENT was cancelled
+#endif
 					if (numericPopupContext != NumericPopupContext::Temperature)
 					{
 						numericPopupContext = NumericPopupContext::Temperature;
@@ -11115,6 +11338,7 @@ namespace UI
 
 			case evSpoolNumber:
 				mgr.Press(bp, false); currentButton.Clear();
+				spForTool = spLoadTool = -1;
 				SpOpenNumpad(NumericPopupContext::SpoolNumber, 0);
 				break;
 
@@ -11126,6 +11350,7 @@ namespace UI
 				}
 				else
 				{
+					spForTool = spLoadTool = -1;
 					SpOpenNumpad(NumericPopupContext::SpoolNewNumber, 0);
 				}
 				break;
@@ -11181,7 +11406,7 @@ namespace UI
 				}
 				else
 				{
-					FmStartChange((unsigned int)bp.GetIParam());
+					FmToolAction((unsigned int)bp.GetIParam(), true);	// MACROS: MANUAL or SPOOL, then load
 				}
 				break;
 
@@ -11189,11 +11414,11 @@ namespace UI
 				currentButton.Clear();
 				if (FmPanelMode())
 				{
-					FmStartChange((unsigned int)bp.GetIParam());
+					FmToolAction((unsigned int)bp.GetIParam(), false);	// PANEL: MANUAL or SPOOL
 				}
 				else
 				{
-					FmStartColourOnly((unsigned int)bp.GetIParam());
+					FmTileTapMacros((unsigned int)bp.GetIParam());
 				}
 				break;
 
@@ -11240,6 +11465,9 @@ namespace UI
 					fmPendingColour = bp.GetIParam();
 					FmRefreshColourBorders();
 					mgr.Refresh(false);
+					break;
+				case StandardPopupContext::FilamentSource:
+					if (bp.GetIParam() == 0) FmSourceManual(); else FmSourceSpool();
 					break;
 				case StandardPopupContext::SpoolAssign:
 					spAssignPending = (bp.GetIParam() == SpNoTool) ? -1 : bp.GetIParam();
@@ -11429,6 +11657,9 @@ namespace UI
 					break;
 				case StandardPopupContext::FilamentColour:
 					FmFinishFlow(true);
+					break;
+				case StandardPopupContext::FilamentSpoolOff:
+					FmSpoolOffConfirmed();
 					break;
 				case StandardPopupContext::SpoolDelete:
 					CloseStandardPopup();

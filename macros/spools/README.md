@@ -8,13 +8,17 @@ edit it, delete it, or put it on a tool. Needs RRF 3.5 or later.
 
 1. Copy all `spool-*.g` files into **`0:/sys/spools/`** (create the folder). The spool files are written into
    the same folder.
-2. Count the filament each print uses. Add one line at the end of each of these files (create them if they
-   do not exist):
-   - `0:/sys/stop.g` (end of a print): `M98 P"0:/sys/spools/spool-used.g" F1`
-   - `0:/sys/cancel.g` (cancelled print): `M98 P"0:/sys/spools/spool-used.g"`
-
-   Create `cancel.g` even if it only has this line. Without it, RRF runs `stop.g` on a cancel too, and the
-   whole job would be counted.
+2. Count the filament each print uses: add this line at the end of `0:/sys/stop.g`, and also of
+   `0:/sys/cancel.g` if you have one (RRF runs `cancel.g` instead of `stop.g` when a print is cancelled):
+   ```
+   M98 P"0:/sys/spools/spool-used.g"
+   ```
+3. Optional, for filament your own macros use up (purges in `load.g`, priming in `tpost#.g`, ...): add a line
+   after the extrusion with the same amount in mm:
+   ```
+   G1 E50 F300
+   M98 P"0:/sys/spools/spool-add.g" L{state.currentTool} E50
+   ```
 
 Nothing has to be added to `config.g`.
 
@@ -29,7 +33,8 @@ Nothing has to be added to `config.g`.
 | `spool-assign.g S<n> L<tool>` | Puts a spool on a tool (S0 clears the tool). A spool can be on one tool only. |
 | `spool-delete.g S<n>` | Deletes the spool and takes it off its tool. |
 | `spool-tools.g` | Tells the panel which spool is on each tool (FIL. MANAGEMENT). |
-| `spool-used.g [F1]` | Adds the filament a print used to the spools on the tools. |
+| `spool-used.g` | Adds the filament a print used to the spools on the tools (from `stop.g` / `cancel.g`). |
+| `spool-add.g L<tool> E<mm>` | Adds mm of filament to the spool on a tool (negative = back onto the spool). |
 
 ## Data files
 
@@ -58,7 +63,7 @@ The panel sends `M98 P"0:/sys/spools/spool-....g" ...`. The macros answer with `
 ```
 SPL:F|number|material|colour|weight|used|tool     found (tool -1 = not on a tool)
 SPL:N|number                                      no spool with this number
-SPL:T|tool|number|weight|used                     spool on a tool (number 0 = none)
+SPL:T|tool|number|weight|used|colour|material    spool on a tool (number 0 = none)
 SPL:S|result|number                               saved (0), bad number (1), number already used (2)
 SPL:A|0|number|tool                               put on a tool
 SPL:D|number                                      deleted
@@ -68,8 +73,13 @@ Putting a spool on a tool is only a label. Nothing moves, and nothing is loaded 
 
 ## How usage is counted
 
-`spool-used.g` takes the slicer's filament usage per extruder (`job.file.filament`, the same numbers the
-JOB tiles show) and converts it to grams with the spool's diameter and density. A tool's first extruder is
-matched with the same position in that list. For a cancelled print, only the part printed so far
-(file position / file size) is counted. It is an estimate: purges and filament loads done by macros are not
-counted.
+mm of filament are turned into grams with the spool's diameter and density.
+
+- **Prints:** `spool-used.g` takes RRF's own count of what went through each tool's (first) extruder since
+  the print started (`move.extruders[].rawPosition`, retractions taken off) times the flow factor (M221).
+  A cancelled print counts only what was really printed.
+- **Macros:** RRF does not count extrusion done by macros (tool changes, purges, filament loads). Add
+  `spool-add.g` lines to those macros.
+- **EXTRUDE page on the PanelDue:** outside prints the panel calls `spool-add.g` itself (RETRACT counts
+  back). During a print RRF's count already includes it.
+- Not counted: `G1 E` typed in the console, and macros without a `spool-add.g` line.
