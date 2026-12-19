@@ -6137,7 +6137,6 @@ static unsigned int fmPage = 0;
 static int fmColumnTool[FmColumns] = { -1, -1, -1, -1, -1 };
 static bool fmColumnRunout[FmColumns] = { false };
 static bool fmColumnSpool[FmColumns] = { false };
-static bool fmColumnSmallName[FmColumns] = { false };	// material name too wide for the large font
 static bool fmMmuLayout = false;
 static uint32_t fmLastRefresh = 0;
 
@@ -6421,19 +6420,12 @@ static bool FilamentRefreshPage()
 		FmCard(column, FmMatDot)->SetFillColour(monitor == 1 ? FmGreen : monitor == 2 ? FmRed : monitor == 3 ? FmMuted : FmBorder);
 		const char * const material = FmSlotMaterialName(toolIndex);
 		FmText_(column, FmMatName)->SetColours((material != nullptr) ? FmText : FmMuted, FmTile);
-		// Name below the colour chip and the runout dot. Too wide for the large font (e.g. PETG-GF): medium font.
-		// With a second line (RUNOUT or the spool) the name sits a little higher.
+		// Name in the medium font, below the colour chip and the runout dot (the large font ran into them).
+		// With a second line (RUNOUT or the spool) the name sits higher.
 		const char * const nameText = (material != nullptr) ? material : "---";
 		const PixelNumber w = FmCard(column, FmMatCard)->GetMaxX() - x + 1;
-		const bool smallName = FmTextWidth(nameText, glcd28x32) > w - 8;
-		if (smallName != fmColumnSmallName[column])
-		{
-			fmColumnSmallName[column] = smallName;
-			structural = true;							// the larger old text must be wiped
-		}
-		FmText_(column, FmMatName)->SetFont(smallName ? glcd19x21 : glcd28x32);
 		const bool secondLine = runout || spoolLine;
-		FmText_(column, FmMatName)->SetPosition(x, secondLine ? (smallName ? 236 : 230) : (smallName ? 240 : 234));
+		FmText_(column, FmMatName)->SetPosition(x, secondLine ? 238 : 252);
 		FmSetText(FmText_(column, FmMatName), fmMatNameText[column], nameText);
 		const int spoolLeft = (spool != 0) ? fmSpoolLeft[toolIndex] : 0;
 		if (spoolLine)
@@ -6540,8 +6532,8 @@ static void CreateFilamentPageFields()
 		FmAddText(c, FmHeaderTemp, 149, x, w, TextAlignment::Centre, "");
 		FmAddCard(c, FmHeaderCard, 84, x, w, 114, FmTile, accent);
 
-		FmAddText(c, FmMatName, 234, x, w, TextAlignment::Centre, "");
 		DisplayField::SetDefaultFont(glcd19x21);
+		FmAddText(c, FmMatName, 252, x, w, TextAlignment::Centre, "");
 		DisplayField::SetDefaultColours(FmRed, FmTile);
 		FmAddText(c, FmMatRunout, 264, x, w, TextAlignment::Centre, "RUNOUT");
 		DisplayField::SetDefaultColours(FmMuted, FmTile);
