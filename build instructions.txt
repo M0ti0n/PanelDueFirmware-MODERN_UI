@@ -1,0 +1,26 @@
+v3 7.0" (FYSET or original)
+
+cmake -G Ninja -B build/v3-7.0 -DDEVICE=v3-7.0
+cmake --build build/v3-7.0
+
+
+v3 5.0"
+
+cmake -G Ninja -B build/v3-5.0 -DDEVICE=v3-5.0
+cmake --build build/v3-5.0
+
+
+v3 7.0c
+
+cmake -G Ninja -B build/v3-7.0c -DDEVICE=v3-7.0c
+cmake --build build/v3-7.0c
+
+
+5.0i
+cmake -G Ninja -B build/5.0i -DDEVICE=5.0i
+cmake --build build/5.0i
+
+
+7.0i
+cmake -G Ninja -B build/7.0i -DDEVICE=7.0i
+cmake --build build/7.0i
